@@ -83,6 +83,7 @@ const fields = [
   },
 ];
 const mobilityShoulderIds = ["9", "10"];
+const foamRollExerciseId = "22";
 function fresh() {
   let ex = catalog.map((s, i) => {
     let [name, gear, info] = s.split("|"),
@@ -135,7 +136,7 @@ function fresh() {
     name,
     g,
     place: g < 3 ? "Gym" : "Home",
-    ids: ex.filter((e) => e.g === g).map((e) => e.id),
+    ids: ex.filter((e) => e.g === g && e.id !== foamRollExerciseId).map((e) => e.id),
     rounds: g === 1 ? 4 : 1,
   }));
   mods.push(
@@ -176,7 +177,17 @@ function migratePhysioRounds(state) {
 }
 function migrateState(state) {
   const roundsChanged = migratePhysioRounds(state);
-  if (state.mobilityShouldersUpdated === true) return roundsChanged;
+  const shouldersChanged = migrateShoulderMobility(state);
+  let foamRollRemoved = false;
+  for (const module of state.mods) {
+    if (!module.ids.includes(foamRollExerciseId)) continue;
+    module.ids = module.ids.filter((id) => id !== foamRollExerciseId);
+    foamRollRemoved = true;
+  }
+  return roundsChanged || shouldersChanged || foamRollRemoved;
+}
+function migrateShoulderMobility(state) {
+  if (state.mobilityShouldersUpdated === true) return false;
 
   const shoulders = state.ex.filter((e) => mobilityShoulderIds.includes(e.id));
   const ids = shoulders.map((e) => e.id);
