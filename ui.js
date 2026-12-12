@@ -338,8 +338,11 @@ function home() {
     ids = scheduled(d),
     ls = period(m, add(m, 6)),
     count = (g) =>
-      ls.filter((l) => l.finished.some((x) => (g === 0 ? x <= 1 : x === g)))
-        .length,
+      ls.filter((l) =>
+        g === 0
+          ? l.finished.includes(0) || l.rows.some((r) => r.g === 1 && r.ok)
+          : l.finished.includes(g),
+      ).length,
     values = [
       count(0),
       sum(ls, (l) => sum(done(l), (r) => (r.g === 2 ? r.min : 0))),
