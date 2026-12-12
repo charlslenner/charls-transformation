@@ -161,7 +161,7 @@ openDB.onsuccess = () => {
   tx.oncomplete = () => {
     S = a.result || fresh();
     persisted = revision = b.result || 0;
-    if (!a.result) save();
+    if (!a.result || migratePhysioRounds(S)) save();
     if (!tabs.includes(page)) page = S.live ? "live" : "home";
     render();
   };
@@ -1557,6 +1557,7 @@ async function restore(f) {
                 "Alle aktuellen lokalen Daten durch dieses Backup ersetzen?",
               )
             ) {
+              migratePhysioRounds(s);
               S = s;
               kind = "";
               commit("home");

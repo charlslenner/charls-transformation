@@ -137,7 +137,7 @@ function fresh() {
       ...(g === 4 ? ["9", "10"] : []),
       ...ex.filter((e) => e.g === g).map((e) => e.id),
     ],
-    rounds: g === 1 ? 3 : 1,
+    rounds: g === 1 ? 4 : 1,
   }));
   mods.push(
     { name: "Aufwärmen", g: 2, place: "Gym", ids: ["11"], rounds: 1 },
@@ -151,6 +151,7 @@ function fresh() {
   );
   return {
     v: 1,
+    physioRoundsUpdated: true,
     height: null,
     start: today(),
     goals: [3, 100, 2, 2, 2],
@@ -163,6 +164,15 @@ function fresh() {
     records: [],
     live: null,
   };
+}
+function migratePhysioRounds(state) {
+  if (state.physioRoundsUpdated === true) return false;
+  for (const module of state.mods) {
+    if (module.g === 1 && module.name === groups[1] && module.rounds === 3)
+      module.rounds = 4;
+  }
+  state.physioRoundsUpdated = true;
+  return true;
 }
 const cycle = (d) =>
     Math.floor((Date.parse(mon(d)) - Date.parse(mon(S.start))) / 604800000) % 2,
