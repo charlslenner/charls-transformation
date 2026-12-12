@@ -30,10 +30,12 @@ const $ = (s) => document.querySelector(s),
   small = (x) => "<small>" + x + "</small>",
   title = (x) => "<h2>" + esc(x) + "</h2>",
   bind = (f) => actions.push(f) - 1,
-  B = (t, f, c = "") =>
-    '<button class="' + c + '" data-click="' + bind(f) + '">' + t + "</button>",
+  B = (t, f, c = "", attrs = "") =>
+    '<button type="button" class="' + c + '" data-click="' + bind(f) + '" ' +
+    attrs + ">" + t + "</button>",
   P = (t, f) => B(t, f, "primary wide"),
-  L = (t, f) => B("<span>" + esc(t) + "</span> ›", f, "link wide"),
+  L = (t, f) =>
+    B('<span>' + esc(t) + '</span><span aria-hidden="true">›</span>', f, "link wide"),
   link = (t, p, a) => L(t, () => go(p, a)),
   num = (x) => (x == null ? "–" : Number(x.toFixed(2)).toLocaleString("de-CH")),
   clock = (n) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
@@ -162,7 +164,8 @@ openDB.onsuccess = () => {
     S = a.result || fresh();
     persisted = revision = b.result || 0;
     if (!a.result || migrateState(S)) save();
-    if (!tabs.includes(page)) page = S.live ? "live" : "home";
+    if (page === "live" && !S.live) page = "train";
+    if (!tabs.includes(page) && page !== "live") page = "home";
     render();
   };
 };
@@ -188,7 +191,7 @@ function offlineStatus() {
 }
 ononline = onoffline = offlineStatus;
 const tabs = ["home", "train", "stats", "body", "settings"],
-  labels = ["Start", "Training", "Fortschritt", "Körperdaten", "Einstellungen"],
+  labels = ["Start", "Training", "Verlauf", "Körper", "Einstellungen"],
   icons = [
     "M3 10L12 3l9 7v11h-6v-7H9v7H3Z",
     "M2 10v4m3-7v10m3-5h8m3-5v10m3-7v4M8 6v12m8-12v12",
@@ -204,7 +207,7 @@ function go(p, a) {
   history.replaceState(
     null,
     "",
-    "#" + (tabs.includes(p) ? p : p === "live" ? "train" : "home"),
+    "#" + (tabs.includes(p) || p === "live" ? p : "home"),
   );
   render();
   scrollTo(0, 0);
@@ -228,16 +231,22 @@ function render() {
         ? "stats"
         : ["record"].includes(page)
           ? "body"
-          : ["export", "plans", "module", "exercise", "preview"].includes(page)
+          : ["export", "plans", "module", "preview"].includes(page)
             ? "settings"
             : "train";
+  $("main").dataset.screen = page;
   $("main").innerHTML =
-    '<header><span><img src="192.png" alt="">Charls Transformation</span>' +
-    B("▦", () => go("calendar")) +
+    '<header class="app-header"><span class="brand"><img src="192.png" alt="">Charls <span>Transformation</span></span>' +
+    (page === "live"
+      ? B("Übersicht", () => go("home"), "quiet")
+      : B("Kalender", () => {
+          selected = today();
+          go("calendar");
+        }, "quiet")) +
     "</header>" +
     (blocked ? card("Speicherfehler. Bitte Backup erstellen.") : "") +
-    (S.live && page !== "live"
-      ? P("Laufendes Training öffnen →", () => go("live"))
+    (S.live && !["home", "live"].includes(page)
+      ? B("Training fortsetzen", () => go("live"), "resume wide")
       : "") +
     (
       {
@@ -246,8 +255,7 @@ function render() {
         pick,
         calendar,
         plans,
-        module: moduleEdit,
-        exercise: exerciseEdit,
+        module: moduleView,
         library,
         detail,
         live,
@@ -269,6 +277,7 @@ function render() {
           labels[i],
         () => go(p),
         p === active ? "on" : "",
+        p === active ? 'aria-current="page"' : "",
       ),
     )
     .join("");
@@ -285,8 +294,9 @@ function render() {
 }
 const names = (ids) => ids.map((i) => S.mods[i].name).join(" · ") || "Ruhetag",
   logsOn = (d) => S.logs.filter((l) => l.d === d),
-  bar = (v, m) =>
-    '<progress value="' + v + '" max="' + (m || 1) + '"></progress>',
+  bar = (v, m, label = "Fortschritt") =>
+    '<progress aria-label="' + esc(label) + '" value="' + v +
+    '" max="' + (m || 1) + '"></progress>',
   period = (a, b) => S.logs.filter((l) => l.d >= a && l.d <= b),
   goalNames = [
     "Kraft & Physio",
@@ -299,30 +309,29 @@ function days(ds, focus) {
   return (
     '<div class="days">' +
     week.map((x) => small(x)).join("") +
-    ds
-      .map((d) =>
-        d
-          ? B(
-              "<b>" +
-                Number(d.slice(-2)) +
-                "</b><em>" +
-                (logsOn(d).some((l) => l.complete)
-                  ? "✓"
-                  : logsOn(d).length
-                    ? "◐"
-                    : scheduled(d).length
-                      ? "•"
-                      : "–") +
-                "</em>",
-              () => {
-                selected = d;
-                go("calendar");
-              },
-              d === focus ? "selected" : "",
-            )
-          : "<span></span>",
-      )
-      .join("") +
+    ds.map((d) => {
+      if (!d) return "<span></span>";
+      const logs = logsOn(d);
+      const status = logs.some((l) => l.complete)
+        ? "done"
+        : logs.length
+          ? "partial"
+          : scheduled(d).length
+            ? "planned"
+            : "free";
+      const label = { done: "Abgeschlossen", partial: "Training gespeichert", planned: "Geplant", free: "Frei" };
+      const symbol = { done: "✓", partial: "◐", planned: "•", free: "–" };
+      return B(
+        "<b>" + Number(d.slice(-2)) + '</b><span aria-hidden="true">' + symbol[status] + "</span>",
+        () => {
+          selected = d;
+          go("calendar");
+        },
+        "day day-" + status + (d === focus ? " selected" : ""),
+        'aria-label="' + esc(fmt(d) + " · " + label[status]) + '"' +
+          (d === today() ? ' aria-current="date"' : ""),
+      );
+    }).join("") +
     "</div>"
   );
 }
@@ -333,128 +342,91 @@ document.addEventListener("visibilitychange", () => {
 });
 function home() {
   displayedDay = today();
-  let d = today(),
+  const d = displayedDay,
     m = mon(d),
     ids = scheduled(d),
-    ls = period(m, add(m, 6)),
-    count = (g) => ls.filter((l) => l.finished.includes(g)).length,
+    logs = period(m, add(m, 6)),
+    goalCount = (g) => logs.filter((l) => l.finished.includes(g)).length,
     strengthPhysioDays = new Set(
-      ls
-        .filter(
-          (l) =>
-            l.d <= d && l.rows.some((r) => r.ok && (r.g === 0 || r.g === 1)),
-        )
+      logs
+        .filter((l) => l.d <= d && l.rows.some((r) => r.ok && (r.g === 0 || r.g === 1)))
         .map((l) => l.d),
     ),
     values = [
       strengthPhysioDays.size,
-      sum(ls, (l) => sum(done(l), (r) => (r.g === 2 ? r.min : 0))),
-      count(3),
-      count(4),
-      count(5),
+      sum(logs, (l) => sum(done(l), (r) => (r.g === 2 ? r.min : 0))),
+      goalCount(3),
+      goalCount(4),
+      goalCount(5),
     ],
     ds = seq(7).map((i) => add(m, i)),
     planned = ds.filter((x) => scheduled(x).length),
-    n = planned.filter((x) =>
-      logsOn(x).some((l) => l.complete && l.planned),
-    ).length,
+    trained = new Set(logs.filter((l) => l.d <= d && done(l).length).map((l) => l.d)),
     next = seq(370)
       .map((i) => add(d < S.start ? add(S.start, -1) : d, i + 1))
       .find((x) => scheduled(x).length),
     last = sorted(S.records.filter((r) => r.g === 7)).pop(),
-    main = ids.filter((i) => ![7, 8].includes(i)),
-    heading = names(main.length ? main : ids),
+    main = ids.filter((i) => !["Aufwärmen", "Ausdauer danach"].includes(S.mods[i].name)),
     mins = sum(ids, (i) => {
-      let m = S.mods[i];
-      return m.g === 2
-        ? count(m.rounds) *
-            sum(m.ids, (id) => {
-              let e = exercise(id);
-              return count(e.sets) * (e.min || 0);
-            })
+      const module = S.mods[i];
+      return module.g === 2
+        ? count(module.rounds) * sum(module.ids, (id) => {
+            const exercisePlan = exercise(id);
+            return count(exercisePlan.sets) * (exercisePlan.min || 0);
+          })
         : 0;
-    });
+    }),
+    session = S.live;
+  const headline = session ? session.rows[session.pos].name : names(main.length ? main : ids);
+  const sessionInfo = session
+    ? done(session).length + " von " + session.rows.length + " Einträgen bestätigt"
+    : [uniq(ids.map((i) => S.mods[i].place)).join(" + "), mins ? num(mins) + " Min Ausdauer" : ""]
+        .filter(Boolean).join(" · ");
+  const nextPlan = next
+    ? L("Als Nächstes · " + fmt(next) + " · " + names(scheduled(next)), () => {
+        selected = next;
+        go("calendar");
+      })
+    : "";
   return (
-    '<div class="tag">' +
-    week[day(d)] +
-    " · " +
-    fmt(d) +
-    '</div><h1>Hallo, Charls</h1><section class="hero"><b class="tag">' +
-    (d < S.start
-      ? "Start " + fmt(S.start)
-      : "Woche " + (cycle(d) + 1) + " von 2") +
-    " &nbsp; / &nbsp; Heute</b><h1>" +
-    esc(heading) +
-    "</h1><p>" +
-    esc(uniq(ids.map((i) => S.mods[i].place)).join(" + ")) +
-    (mins ? " · " + num(mins) + " Min Ausdauer" : "") +
-    "</p>" +
-    (logsOn(d).length
-      ? "<p>" + logsOn(d).length + " heute gespeichert</p>"
-      : "") +
-    B(
-      ids.length ? "▷ &nbsp; Training starten" : "Training auswählen",
-      () => (ids.length ? start(ids, d, true) : go("train")),
-      "wide",
-    ) +
+    '<div class="page-intro"><p class="eyebrow">' + week[day(d)] + " · " + fmt(d) +
+    '</p><h1>Heute</h1></div><div class="dashboard">' +
+    '<section class="hero dashboard-hero"><p class="eyebrow">' +
+      (session ? "Laufendes Training" : d < S.start ? "Planstart " + fmt(S.start) : "Planwoche " + (cycle(d) + 1) + " von 2") +
+      "</p><h2>" + esc(headline) + "</h2>" +
+      (sessionInfo ? '<p class="hero-meta">' + esc(sessionInfo) + "</p>" : "") +
+      (session ? bar(done(session).length, session.rows.length, "Bestätigte Einträge") : "") +
+      B(session ? "Training fortsetzen" : ids.length ? "Training starten" : "Training auswählen",
+        () => session ? go("live") : ids.length ? start(ids, d, true) : go("train"), "hero-action wide") +
+    "</section>" +
+    '<section class="dashboard-goals">' +
+      title("Wochenziele") +
+      values.map((v, i) =>
+        '<div class="goal">' +
+        row(esc(goalNames[i]), "<b>" + num(v) + " / " + S.goals[i] + "</b>") +
+        bar(v, S.goals[i], goalNames[i]) + "</div>",
+      ).join("") +
+    "</section>" +
+    '<section class="dashboard-week">' +
+      title("Diese Woche") +
+      days(ds, d) +
+      '<div class="week-summary">' +
+      small(planned.length + (planned.length === 1 ? " geplanter Tag" : " geplante Tage")) +
+      small(trained.size + (trained.size === 1 ? " Trainingstag erfasst" : " Trainingstage erfasst")) +
+      "</div>" +
+      nextPlan +
+    "</section>" +
+    '<section class="dashboard-body">' +
+      title("Körper & Erholung") +
+      (last ? summaryRecord(last) : "<p>Du hast noch keine Messung erfasst.</p>") +
+      L("Regeneration erfassen", () => editRecord(9)) +
+      link("Körperdaten öffnen", "body") +
     "</section>" +
     (!S.profile
-      ? card(
-          title("Dein persönlicher Start") +
-            "Importiere deine private Konfiguration für Startdatum und Gewichte." +
-            link("Einrichtung öffnen", "settings"),
-        )
+      ? '<section class="dashboard-setup">' + title("Persönlicher Start") +
+        link("Startdatum und Gewichte importieren", "settings") + "</section>"
       : "") +
-    card(
-      row(
-        title("Diese Woche"),
-        B("Kalender ›", () => go("calendar")),
-      ) +
-        days(ds, d) +
-        "<hr>" +
-        row(
-          '<span class="ring" style="background:conic-gradient(#5483B3 ' +
-            (100 * n) / (planned.length || 1) +
-            '%,#eaf3fc 0)"><strong>' +
-            n +
-            "/" +
-            planned.length +
-            "</strong></span>",
-          "<div>" +
-            n +
-            " geplante Tage erledigt · " +
-            (planned.length - n) +
-            " offen<br>" +
-            small(ls.length + " Einheiten gespeichert") +
-            "</div>",
-        ) +
-        (next
-          ? L(
-              "Als Nächstes · " + fmt(next) + " · " + names(scheduled(next)),
-              () => {
-                selected = next;
-                go("calendar");
-              },
-            )
-          : ""),
-    ) +
-    card(
-      title("Wochenziele") +
-        values
-          .map(
-            (v, i) =>
-              row(goalNames[i], "<b>" + num(v) + " / " + S.goals[i] + "</b>") +
-              bar(v, S.goals[i]),
-          )
-          .join("") +
-        small("Die erste Teilwoche zeigt die normalen Wochenziele."),
-    ) +
-    card(
-      title("Körper & Erholung") +
-        (last ? summaryRecord(last) : "Noch keine Messung.") +
-        L("Regeneration kurz erfassen", () => editRecord(9)) +
-        link("Körperdaten öffnen", "body"),
-    )
+    "</div>"
   );
 }
 function calendar() {
@@ -527,36 +499,37 @@ function calendar() {
   );
 }
 function train() {
+  const recent = sorted(S.logs).reverse().slice(0, 6);
   return (
-    title("Training") +
+    '<div class="page-intro"><h1>Training</h1></div>' +
+    '<div class="training-grid">' +
+    ["Gym", "Home"].map((p) =>
+      '<section class="module-list">' + title(p === "Gym" ? "Im Gym" : "Zu Hause") +
+      S.mods.map((m, i) =>
+        m.place === p
+          ? B(
+              '<span><strong>' + esc(m.name) + '</strong>' +
+              small(m.ids.length + " Übungen" + (m.rounds > 1 ? " · " + m.rounds + " Runden" : "")) +
+              '</span><span class="launch-mark" aria-hidden="true">›</span>',
+              () => start([i], today(), false),
+              "module-tile wide",
+            )
+          : "",
+      ).join("") +
+      "</section>",
+    ).join("") +
+    "</div>" +
     card(
-      P("Module kombinieren", () => {
+      B("Module kombinieren", () => {
         combo = [];
         go("pick");
-      }) +
-        link("Übungsbibliothek", "library") +
-        link("Trainingskalender", "calendar") +
-        link("Pläne & Module bearbeiten", "plans"),
+      }, "wide") +
+      link("Übungen ansehen", "library") +
+      link("Trainingsplan öffnen", "plans"),
     ) +
-    ["Gym", "Home"]
-      .map((p) =>
-        card(
-          title(p) +
-            S.mods
-              .map((m, i) =>
-                m.place === p
-                  ? L(m.name + " · " + m.ids.length + " Übungen", () =>
-                      start([i], today(), false),
-                    )
-                  : "",
-              )
-              .join(""),
-        ),
-      )
-      .join("") +
     card(
       title("Zuletzt trainiert") +
-        sorted(S.logs).reverse().slice(0, 6).map(logLink).join(""),
+      (recent.length ? recent.map(logLink).join("") : "<p>Deine gespeicherten Trainings erscheinen hier.</p>"),
     )
   );
 }
@@ -660,161 +633,31 @@ function plans() {
     ) +
     card(
       title("Module") +
-        small(
-          "Physio als Zirkel mit 3–4 Runden. Die Empfehlung von 2–3 Einheiten pro Woche lässt sich im Plan abbilden.",
-        ) +
-        S.mods.map((m, i) => link(m.name, "module", i)).join("") +
-        B("Neues Modul", () => {
-          let i =
-            S.mods.push({
-              name: "Neues Modul",
-              place: "Home",
-              g: 4,
-              ids: [],
-              rounds: 1,
-            }) - 1;
-          commit("module", i);
-        }),
+        S.mods.map((m, i) => link(m.name, "module", i)).join(""),
     )
   );
 }
-const place = (o) =>
-    select(
-      "Ort",
-      o.place,
-      options(["Gym", "Home"]).map(([, p]) => [p, p]),
-      (v) => {
-        o.place = v;
-        save();
-      },
-    ),
-  groupSelect = (o) =>
-    select("Kategorie", o.g, options(groups), (v) => {
-      o.g = +v;
-      save();
-    });
-function moduleEdit() {
-  let m = S.mods[arg];
-  return card(
-    input("Modul", m, "name") +
-      place(m) +
-      groupSelect(m) +
-      N("Zirkelrunden", m, "rounds") +
-      reorder(m.ids, (id) => exercise(id).name) +
-      chooseEx("Übung hinzufügen", (e) => {
-        m.ids.push(e.id);
-        commit();
-      }) +
-      link("Zurück zu den Plänen", "plans"),
-  );
-}
-function chooseEx(t, f) {
-  return select(
-    t,
-    "",
-    [
-      ["", "Auswählen"],
-      ...S.ex.filter((e) => !e.archived).map((e) => [e.id, e.name]),
-    ],
-    (v) => {
-      if (v !== "") f(exercise(v));
-    },
+function moduleView() {
+  const m = S.mods[arg];
+  return (
+    title(m.name) +
+    card(
+      small((m.place === "Gym" ? "Gym" : "Zu Hause") + " · " + m.rounds + (m.rounds === 1 ? " Runde" : " Runden")) +
+      m.ids.map((id) => link(exercise(id).name, "detail", id)).join("") +
+      link("Zurück zum Trainingsplan", "plans"),
+    )
   );
 }
 function library() {
   return (
-    title("Übungsbibliothek") +
-    B("+ Eigene Übung", () => {
-      let e = {
-        id: uid(),
-        g: 4,
-        name: "Neue Übung",
-        place: "Home",
-        sets: 1,
-        rep: 10,
-        mode: "Gesamt",
-        info: "",
-        gear: "",
-      };
-      S.ex.push(e);
-      commit("exercise", e.id);
-    }) +
-    groups
-      .map((g, i) =>
-        card(
-          title(g) +
-            S.ex
-              .filter((e) => e.g === i)
-              .map((e) =>
-                link(
-                  e.name + (e.archived ? " · archiviert" : ""),
-                  "detail",
-                  e.id,
-                ),
-              )
-              .join(""),
-        ),
-      )
-      .join("")
-  );
-}
-function exerciseEdit() {
-  let e = exercise(arg);
-  return card(
-    input("Name", e, "name") +
-      groupSelect(e) +
-      place(e) +
-      input("Ausrüstung und Muskelgruppen", e, "gear") +
-      input("Anleitung und Fehler", e, "info") +
-      select(
-        "Gewichtsart",
-        e.mode,
-        ["Gesamt", "Hilfe", "Pro Hantel"].map((x) => [x, x]),
-        (v) => {
-          e.mode = v;
-          save();
-        },
-      ) +
-      grid(
-        ["sets", "rep", "kg", "sec", "rest", "min"]
-          .map((k, i) =>
-            N(
-              [
-                "Sätze",
-                "Wiederholungen",
-                "kg",
-                "Halten · s",
-                "Pause · s",
-                "Dauer · min",
-              ][i],
-              e,
-              k,
-            ),
-          )
-          .join(""),
-      ) +
-      input("Band", e, "band") +
-      check("Beide Seiten getrennt", e, "side") +
-      check("Archivieren (bestehende Module bleiben)", e, "archived") +
-      file(
-        "Eigenes Bild oder GIF",
-        async (f) => {
-          if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type))
-            throw Error("PNG, JPG, GIF oder WebP wählen.");
-          let reader = new FileReader();
-          reader.onload = () => {
-            e.pic = reader.result;
-            commit();
-          };
-          reader.readAsDataURL(f);
-        },
-        "image/*",
-      ) +
-      B("Eigenes Bild entfernen", () => {
-        delete e.pic;
-        commit();
-      }) +
-      link("Fertig", "detail", arg),
+    title("Übungen") +
+    groups.map((g, i) => {
+      const list = S.ex.filter((e) => e.g === i);
+      return list.length
+        ? fold(g + " · " + list.length,
+            list.map((e) => link(e.name + (e.archived ? " · archiviert" : ""), "detail", e.id)).join(""))
+        : "";
+    }).join("")
   );
 }
 const metrics = {
@@ -883,7 +726,6 @@ function detail() {
         " Satz/Sätze · " +
         esc(describe({ ...e, side: e.side ? "je Seite" : "" })) +
         "</p>" +
-        link("Übung bearbeiten", "exercise", arg) +
         link("Alle Übungen", "library"),
     ) +
     card(
@@ -1055,12 +897,21 @@ function confirmRow(r) {
   return true;
 }
 function live() {
-  let l = S.live;
+  const l = S.live;
   if (!l) return train();
-  let r = l.rows[l.pos],
+  const r = l.rows[l.pos],
     e = exercise(r.id),
-    a = past(r.id),
-    prev = a.filter((x) => x.log === a.at(-1)?.log),
+    previous = past(r.id),
+    last = previous.filter((x) => x.log === previous.at(-1)?.log),
+    prior =
+      last.find((x) => x.round === r.round && x.set === r.set && x.side === r.side) ||
+      last.find((x) => x.set === r.set && x.side === r.side) ||
+      last[0],
+    confirmed = done(l).length,
+    skipped = l.rows.filter((x) => !x.ok && x.skip).length,
+    pending = l.rows.length - confirmed - skipped,
+    sameExercise = (x) => r.block ? x.block === r.block : x.mod === r.mod && x.id === r.id,
+    canSkip = l.rows.some((x) => sameExercise(x) && !x.ok && !x.skip),
     move = (i) => {
       l.pos = i;
       commit();
@@ -1072,166 +923,16 @@ function live() {
       if (i >= 0) move(i);
       else {
         commit();
-        $("#finish").scrollIntoView();
+        $("#finish").scrollIntoView({ block: "nearest" });
       }
     },
-    replace = (x) => {
-      let first = l.rows.findIndex((y) => y.block === r.block && !y.ok);
-      if (first < 0) return alert("Keine offenen Sätze dieser Übung.");
-      let seen = new Set();
-      l.rows = l.rows.flatMap((y) => {
-        if (y.block !== r.block || y.ok) return [y];
-        if (seen.has(y.round)) return [];
-        seen.add(y.round);
-        return makeRows(x, y.g, y.mod, y.round, y.module);
-      });
-      move(Math.min(first, l.rows.length - 1));
-    };
-  return (
-    '<small id="saved">' +
-    (persisted === revision ? "Lokal gespeichert" : "Speichert …") +
-    "</small>" +
-    row(
-      '<b id="elapsed"></b>',
-      B(l.since ? "Unterbrechen" : "Fortsetzen", () => {
-        if (l.since) pause(l);
-        else l.since = Date.now();
-        commit();
-      }),
-    ) +
-    bar(done(l).length, l.rows.length) +
-    small(
-      done(l).length +
-        " von " +
-        l.rows.length +
-        " bestätigt · " +
-        esc(r.module) +
-        " · Runde " +
-        r.round,
-    ) +
-    card(
-      title(r.name) +
-        (r.g === 6
-          ? viewInfo(e, r.g)
-          : art(e) +
-            fold(
-              "Ausführung & Hinweise",
-              esc(e.gear) +
-                "<p>" +
-                esc(e.info) +
-                "</p>" +
-                small(
-                  r.g === 1
-                    ? "Details mit der Physio abklären."
-                    : r.g === 5
-                      ? "Schmerzfrei dehnen."
-                      : r.g === 3
-                        ? "Vorschlag mit der Physio abstimmen."
-                        : "Kontrolliert und angenehm bewegen.",
-                ),
-            )) +
-        "<h3>Satz " +
-        r.set +
-        " " +
-        r.side +
-        (r.ok ? " ✓" : r.skip ? " · übersprungen" : "") +
-        "</h3>" +
-        small(
-          prev.length
-            ? "Zuletzt " +
-                fmt(prev[0].d) +
-                " · " +
-                esc(prev.map(describe).join(" / "))
-            : "Noch keine frühere Leistung. Vorgaben vor dem Bestätigen prüfen.",
-        ) +
-        entry(r) +
-        (r.g === 6
-          ? B("Atmung starten", () => run(r.min * 60, "Atmung"))
-          : r.sec != null
-            ? B("Haltetimer starten", () => run(r.sec, "Halten"))
-            : "") +
-        P(r.ok ? "Weiter" : "Bestätigen & weiter", () => {
-          if (!document.querySelector("main input:invalid") && confirmRow(r))
-            next();
-          else document.querySelector("main input:invalid")?.reportValidity();
-        }) +
-        grid(
-          N("Pause · Sekunden", r, "rest") +
-            B("Pausentimer", () => run(r.rest, "Pause")),
-        ) +
-        row(
-          B("‹ Zurück", () => move(Math.max(0, l.pos - 1))),
-          B("Weiter ›", () => move(Math.min(l.rows.length - 1, l.pos + 1))),
-        ) +
-        fold(
-          "Sätze und Übungen ändern",
-          B("Eintrag nach oben", () => {
-            if (l.pos) {
-              l.rows.splice(l.pos - 1, 0, ...l.rows.splice(l.pos, 1));
-              move(l.pos - 1);
-            }
-          }) +
-            B("Eintrag nach unten", () => {
-              if (l.pos < l.rows.length - 1) {
-                l.rows.splice(l.pos + 1, 0, ...l.rows.splice(l.pos, 1));
-                move(l.pos + 1);
-              }
-            }) +
-            B("Satz ergänzen", () => {
-              l.rows.splice(l.pos + 1, 0, {
-                ...r,
-                set:
-                  Math.max(
-                    ...l.rows
-                      .filter((y) => y.block === r.block && y.round === r.round)
-                      .map((y) => y.set),
-                  ) + 1,
-                ok: false,
-                skip: false,
-              });
-              move(l.pos + 1);
-            }) +
-            B("Satz entfernen", () => {
-              if (l.rows.length > 1 && confirm("Eintrag entfernen?")) {
-                l.rows.splice(l.pos, 1);
-                move(Math.min(l.pos, l.rows.length - 1));
-              }
-            }) +
-            B("Offene Teile der Übung überspringen", () => {
-              l.rows.forEach((y) => {
-                if (y.block === r.block && !y.ok) y.skip = true;
-              });
-              next();
-            }) +
-            chooseEx("Offene Übung ersetzen", replace) +
-            chooseEx("Übung am Ende ergänzen", (x) => {
-              l.rows.push(...makeRows(x));
-              commit();
-            }),
-        ),
-    ) +
-    fold(
-      "Alle Sätze anzeigen",
-      l.rows
-        .map((x, i) =>
-          L(
-            (x.ok ? "✓ " : x.skip ? "– " : "") +
-              x.round +
-              "." +
-              x.set +
-              " " +
-              x.name +
-              " " +
-              x.side,
-            () => move(i),
-          ),
-        )
-        .join(""),
-    ) +
-    '<div id="finish">' +
-    P("Training speichern & beenden", () => {
-      if (!done(l).length && !confirm("Ohne bestätigte Leistung speichern?"))
-        return;
+    confirmAndContinue = () => {
+      const invalid = $("main input:invalid");
+      if (invalid) invalid.reportValidity();
+      else if (confirmRow(r)) next();
+    },
+    saveTraining = () => {
+      if (S.live !== l || (!done(l).length && !confirm("Ohne bestätigte Leistung speichern?"))) return;
       pause(l);
       finishFlags(l);
       S.logs.push(l);
@@ -1239,15 +940,107 @@ function live() {
       timer = null;
       kind = "";
       commit("history", l.id);
-    }) +
-    B("Laufendes Training verwerfen", () => {
-      if (confirm("Training wirklich verwerfen?")) {
-        S.live = null;
-        kind = "";
-        commit("train");
-      }
-    }) +
-    "</div>"
+    };
+  return (
+    '<section class="session-progress">' +
+      row(
+        '<div><p class="eyebrow">Laufendes Training</p><strong id="elapsed">' + clock(elapsed(l)) + "</strong></div>",
+        B(l.since ? "Pausieren" : "Zeit starten", () => {
+          if (l.since) pause(l);
+          else l.since = Date.now();
+          commit();
+        }, "quiet"),
+      ) +
+      bar(confirmed + skipped, l.rows.length, "Bearbeitete Trainingseinträge") +
+      row(
+        small(confirmed + " / " + l.rows.length + " bestätigt" + (skipped ? " · " + skipped + " übersprungen" : "")),
+        '<small id="saved" role="status">' + (persisted === revision ? "Lokal gespeichert" : "Speichert …") + "</small>",
+      ) +
+    "</section>" +
+    '<section class="exercise-session">' +
+      '<p class="eyebrow">' + esc(r.module) + "</p><h1>" + esc(r.name) + "</h1>" +
+      '<p class="step-meta">' +
+        "Runde " + r.round + " · Satz " + r.set + (r.side ? " · " + esc(r.side) : "") +
+        (r.ok ? " · bestätigt" : r.skip ? " · übersprungen" : "") +
+      "</p>" +
+      (prior ? '<p class="previous-value">Zuletzt · ' + esc(describe(prior)) + "</p>" : "") +
+      (r.g === 6 ? art(e) : "") +
+      entry(r) +
+      '<div class="workout-tools">' +
+        (r.g === 6
+          ? B("Atmung starten", () => run(r.min * 60, "Atmung"), "quiet")
+          : r.sec != null
+            ? B("Haltetimer", () => run(r.sec, "Halten"), "quiet")
+            : "") +
+        (r.rest > 0 ? B("Pausentimer", () => run(r.rest, "Pause"), "quiet") : "") +
+      "</div>" +
+      '<div id="finish" class="workout-actions">' +
+        (!pending
+          ? P("Training speichern & beenden", saveTraining)
+          : P(r.ok ? "Weiter zum nächsten Satz" : "Satz bestätigen & weiter", confirmAndContinue)) +
+        (!pending && r.skip
+          ? B("Übersprungenen Satz bestätigen", confirmAndContinue, "quiet wide")
+          : "") +
+        (canSkip
+          ? B("Übung überspringen", () => {
+              l.rows.forEach((x) => {
+                if (sameExercise(x) && !x.ok) x.skip = true;
+              });
+              next();
+            }, "quiet wide")
+          : "") +
+      "</div>" +
+      '<div class="step-controls">' +
+        B("‹ Voriger Satz", () => move(l.pos - 1), "quiet", l.pos === 0 ? "disabled" : "") +
+        small((l.pos + 1) + " / " + l.rows.length) +
+        B("Nächster Satz ›", () => move(l.pos + 1), "quiet", l.pos === l.rows.length - 1 ? "disabled" : "") +
+      "</div>" +
+    "</section>" +
+    fold("Ausführung & Hinweise", r.g === 6 ? esc(e.info) : viewInfo(e, r.g)) +
+    fold(
+      "Trainingsübersicht",
+      l.rows.map((x, i) =>
+        B(
+          '<span>' + (x.ok ? "✓ " : x.skip ? "– " : "") + esc(x.name) +
+          small("Runde " + x.round + " · Satz " + x.set + (x.side ? " · " + esc(x.side) : "")) +
+          '</span><span aria-hidden="true">›</span>',
+          () => move(i),
+          "link wide" + (i === l.pos ? " current-step" : ""),
+          i === l.pos ? 'aria-current="step"' : "",
+        ),
+      ).join(""),
+    ) +
+    fold(
+      "Satzoptionen",
+      N("Satzpause · Sekunden", r, "rest") +
+      B("Pausentimer starten", () => run(r.rest, "Pause")) +
+      B("Zusätzlichen Satz erfassen", () => {
+        l.rows.splice(l.pos + 1, 0, {
+          ...r,
+          set: Math.max(...l.rows.filter((x) => sameExercise(x) && x.round === r.round).map((x) => x.set)) + 1,
+          ok: false,
+          skip: false,
+        });
+        move(l.pos + 1);
+      }) +
+      (l.rows.length > 1
+        ? B("Diesen Satz entfernen", () => {
+            if (confirm("Diesen Satz entfernen?")) {
+              l.rows.splice(l.pos, 1);
+              move(Math.min(l.pos, l.rows.length - 1));
+            }
+          }, "danger")
+        : "") +
+      B("Laufendes Training verwerfen", () => {
+        if (confirm("Training wirklich verwerfen?")) {
+          S.live = null;
+          timer = null;
+          kind = "";
+          commit("train");
+        }
+      }, "danger"),
+    ) +
+    (pending ? B("Training speichern & beenden", saveTraining, "quiet wide finish-later") : "")
   );
 }
 function finishFlags(l) {
@@ -1626,83 +1419,70 @@ async function profile(f) {
   }
 }
 function settings() {
-  let defaults = { rest: 120, sec: 30 };
   return (
-    title("Einstellungen") +
+    '<div class="page-intro"><h1>Einstellungen</h1></div>' +
     card(
-      '<b id="status"></b><p>Version 1.0 · Datenbank 1</p>' +
-        file("Private Konfiguration importieren", profile) +
-        csvInput(),
+      title("Trainingsplan") +
+      link("Plan und Trainingstage", "plans") +
+      input("Zyklusbeginn · Woche 1", S, "start", "date", () => {
+        if (valid(S.start)) save();
+        else S.start = today();
+      }) +
+      fold(
+        "Wochenziele anpassen",
+        goalNames.map((x, i) =>
+          N(x, S.goals, i, () => {
+            S.goals[i] ??= 0;
+            save();
+          }),
+        ).join(""),
+      ),
     ) +
     card(
-      link("Trainingspläne & Module", "plans") +
-        link("Übungen, Satzpausen & Haltedauer", "library") +
-        input("Zyklusbeginn · Woche 1", S, "start", "date", () => {
-          if (valid(S.start)) save();
-          else S.start = today();
-        }) +
-        N("Körpergrösse · cm", S, "height") +
-        fold(
-          "Standardzeiten gemeinsam ändern",
-          N("Satzpause Kraft · Sekunden", defaults, "rest", noop) +
-            N("Haltedauer Stretching · Sekunden", defaults, "sec", noop) +
-            B("Auf diese Vorlagen anwenden", () => {
-              if (
-                confirm(
-                  "Individuelle Zeiten in Kraft und Stretching überschreiben?",
-                )
-              ) {
-                S.ex.forEach((e) => {
-                  if (e.g === 0) e.rest = defaults.rest;
-                  if (e.g === 5) e.sec = defaults.sec;
-                });
-                commit();
-              }
-            }),
-        ) +
-        fold(
-          "Wochenziele",
-          goalNames
-            .map((x, i) =>
-              N(x, S.goals, i, () => {
-                S.goals[i] ??= 0;
-                save();
-              }),
-            )
-            .join(""),
-        ),
+      title("Datensicherung") +
+      '<p class="status-line"><b id="status"></b></p>' +
+      P("Backup herunterladen", async () =>
+        send("Charls-Backup-" + today() + ".json", await backup()),
+      ) +
+      B("Backup teilen / in Dateien sichern", async () =>
+        send("Charls-Backup-" + today() + ".json", await backup(), true),
+      "quiet wide") +
+      fold(
+        "Backup wiederherstellen",
+        "<p>Beim Wiederherstellen werden die lokalen Daten durch das gewählte Backup ersetzt.</p>" +
+        file("Backup-Datei wählen", restore),
+      ) +
+      small("Ein Backup kann private Angaben und Bilder enthalten und ist unverschlüsselt."),
     ) +
     card(
-      link("KI-Analyse vorbereiten", "export") +
-        title("Datensicherung") +
-        "Browserdaten können verloren gehen. Sichere regelmässig ein vollständiges Backup in Dateien oder iCloud Drive. Es enthält auch private Angaben und Bilder und ist unverschlüsselt." +
-        P("Backup herunterladen", async () =>
-          send("Charls-Backup-" + today() + ".json", await backup()),
-        ) +
-        B("Backup teilen / in Dateien sichern", async () =>
-          send("Charls-Backup-" + today() + ".json", await backup(), true),
-        ) +
-        file("Backup wiederherstellen", restore),
+      title("Import & Auswertung") +
+      fold("Startdatum und Gewichte importieren", file("Private Konfiguration wählen", profile)) +
+      fold(
+        "Körperdaten",
+        N("Körpergrösse · cm", S, "height") + csvInput(),
+      ) +
+      link("KI-Analyse vorbereiten", "export"),
     ) +
-    card(
-      title("Datenschutz & Installation") +
-        "Öffne die Seite in Safari, tippe auf Teilen und wähle «Zum Home-Bildschirm». Öffne die installierte App vor dem Import. Die Daten bleiben in dieser Browseransicht auf diesem Gerät. Es gibt keine Synchronisation. Der Host erhält normale Seitenabrufe. Nur selbst ausgewählte Exporte verlassen die App über deine Freigabe." +
-        B(
-          "Alle lokalen Nutzdaten löschen",
-          () => {
-            if (
-              prompt("Zur endgültigen Löschung LÖSCHEN eingeben") ===
-                "LÖSCHEN" &&
-              confirm("Auch laufendes Training und Medien löschen?")
-            ) {
-              S = fresh();
-              kind = "";
-              preview = draft = null;
-              commit("home");
-            }
-          },
-          "danger",
-        ),
+    fold(
+      "Datenschutz & Installation",
+      "<p>Trainings und Messungen bleiben auf diesem Gerät. Inhalte werden über einen von dir gewählten Export weitergegeben. Safari kann die App über Teilen zum Home-Bildschirm hinzufügen.</p>" +
+      B(
+        "Alle lokalen Nutzdaten löschen",
+        () => {
+          if (
+            prompt("Zur endgültigen Löschung LÖSCHEN eingeben") === "LÖSCHEN" &&
+            confirm("Auch laufendes Training und Medien löschen?")
+          ) {
+            S = fresh();
+            timer = null;
+            kind = "";
+            preview = draft = null;
+            commit("home");
+          }
+        },
+        "danger",
+      ),
     )
   );
+
 }
