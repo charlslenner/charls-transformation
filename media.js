@@ -23,6 +23,12 @@ function art(e) {
     legs = "120,94 154,94 154,142 169,142 M120,94 145,100 145,148 160,148";
     extra = "M93 104H136V153";
   }
+  if (e.id === reclinedHero.id) {
+    head = "57 140";
+    torso = "76,140 128,137";
+    arms = "76,139 99,150 130,150";
+    legs = "128,137 167,109 174,146 111,150";
+  }
   if ([5, 12, 13, 24, 25, 26].includes(i))
     legs = "120,94 151,100 151,149 165,149 M120,94 94,130 67,147 78,147";
   if (i === 16) legs = "120,94 120,150 132,150 M120,94 145,113 131,125";
@@ -102,7 +108,7 @@ function art(e) {
         (i === 14 ? "M161 86H112l8 -7m-8 7 8 7" : "M178 90V52l-7 8m7 -8 7 8") +
         '" stroke="#052659" stroke-width="4" fill="none"/>',
     );
-  if (!Number.isInteger(i) || i >= 30)
+  if (e.id !== reclinedHero.id && (!Number.isInteger(i) || i >= 30))
     return "<small>Eigenes Bild im Editor ergänzen.</small>";
   // Simple two-pose loops. Respect the operating system's reduced-motion setting.
   const animate = (attr, a, b) =>

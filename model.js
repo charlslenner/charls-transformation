@@ -84,6 +84,25 @@ const fields = [
 ];
 const mobilityShoulderIds = ["9", "10"];
 const foamRollExerciseId = "22";
+const hipFlexorStretchId = "24";
+const hiddenExerciseIds = [foamRollExerciseId, hipFlexorStretchId];
+const reclinedHero = {
+  id: "reclined-hero",
+  name: "Liegende Heldenpose",
+  gear: "Matte · Oberschenkelvorderseite, vordere Hüfte",
+  info: "Knie dich mit den Schienbeinen auf die Matte und senke das Gesäss zu den Fersen. Stütze dich mit den Händen ab und lehne dich langsam zurück, bis du einen angenehmen Zug vorne an den Oberschenkeln spürst. Bleib auf den Händen oder Unterarmen abgestützt oder leg den Rücken ab, wenn das bequem geht.",
+  g: 5,
+  place: "Home",
+  sets: 1,
+  rep: null,
+  sec: 30,
+  min: null,
+  kg: null,
+  rest: 0,
+  side: false,
+  mode: "Gesamt",
+  band: "",
+};
 function fresh() {
   let ex = catalog.map((s, i) => {
     let [name, gear, info] = s.split("|"),
@@ -136,9 +155,12 @@ function fresh() {
     name,
     g,
     place: g < 3 ? "Gym" : "Home",
-    ids: ex.filter((e) => e.g === g && e.id !== foamRollExerciseId).map((e) => e.id),
+    ids: ex
+      .filter((e) => e.g === g && e.id !== foamRollExerciseId)
+      .map((e) => (e.id === hipFlexorStretchId ? reclinedHero.id : e.id)),
     rounds: g === 1 ? 4 : 1,
   }));
+  ex.push({ ...reclinedHero });
   mods.push(
     { name: "Aufwärmen", g: 2, place: "Gym", ids: ["11"], rounds: 1 },
     {
@@ -178,13 +200,29 @@ function migratePhysioRounds(state) {
 function migrateState(state) {
   const roundsChanged = migratePhysioRounds(state);
   const shouldersChanged = migrateShoulderMobility(state);
+  const stretchChanged = migrateReclinedHero(state);
   let foamRollRemoved = false;
   for (const module of state.mods) {
     if (!module.ids.includes(foamRollExerciseId)) continue;
     module.ids = module.ids.filter((id) => id !== foamRollExerciseId);
     foamRollRemoved = true;
   }
-  return roundsChanged || shouldersChanged || foamRollRemoved;
+  return roundsChanged || shouldersChanged || foamRollRemoved || stretchChanged;
+}
+function migrateReclinedHero(state) {
+  let changed = false;
+  if (!state.ex.some((e) => e.id === reclinedHero.id)) {
+    state.ex.push({ ...reclinedHero });
+    changed = true;
+  }
+  for (const module of state.mods) {
+    if (!module.ids.includes(hipFlexorStretchId)) continue;
+    module.ids = module.ids.map((id) =>
+      id === hipFlexorStretchId ? reclinedHero.id : id,
+    );
+    changed = true;
+  }
+  return changed;
 }
 function migrateShoulderMobility(state) {
   if (state.mobilityShouldersUpdated === true) return false;

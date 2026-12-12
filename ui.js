@@ -652,7 +652,7 @@ function library() {
   return (
     title("Übungen") +
     groups.map((g, i) => {
-      const list = S.ex.filter((e) => e.g === i && e.id !== foamRollExerciseId);
+      const list = S.ex.filter((e) => e.g === i && !hiddenExerciseIds.includes(e.id));
       return list.length
         ? fold(g + " · " + list.length,
             list.map((e) => link(e.name + (e.archived ? " · archiviert" : ""), "detail", e.id)).join(""))
