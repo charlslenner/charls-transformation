@@ -1,4 +1,4 @@
-const cache = "charls-shell-1.0.2",
+const cache = "charls-shell-1.0.3",
   files = [
     "./",
     "index.html",

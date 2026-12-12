@@ -331,6 +331,13 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && S && page === "home" && displayedDay !== today())
     render();
 });
+function physioCountsForGoal(log) {
+  const physioRows = log.rows.filter((r) => r.g === 1);
+  const openModules = new Set(
+    physioRows.filter((r) => !r.ok && r.skip !== true).map((r) => r.mod),
+  );
+  return physioRows.some((r) => r.ok && !openModules.has(r.mod));
+}
 function home() {
   displayedDay = today();
   let d = today(),
@@ -340,7 +347,7 @@ function home() {
     count = (g) =>
       ls.filter((l) =>
         g === 0
-          ? l.finished.includes(0) || l.rows.some((r) => r.g === 1 && r.ok)
+          ? l.finished.includes(0) || physioCountsForGoal(l)
           : l.finished.includes(g),
       ).length,
     values = [
