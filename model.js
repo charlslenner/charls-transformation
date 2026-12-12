@@ -82,16 +82,18 @@ const fields = [
     stress: "Stress",
   },
 ];
+const mobilityShoulderIds = ["9", "10"];
 function fresh() {
   let ex = catalog.map((s, i) => {
     let [name, gear, info] = s.split("|"),
+      id = String(i),
       g = [5, 11, 14, 18, 23, 29, 30].findIndex((n) => i < n);
     return {
-      id: String(i),
+      id,
       name,
       gear,
       info,
-      g,
+      g: mobilityShoulderIds.includes(id) ? 4 : g,
       place: g < 3 ? "Gym" : "Home",
       sets: g === 0 ? 3 : g === 3 || i === 21 ? 2 : 1,
       rep:
@@ -133,10 +135,7 @@ function fresh() {
     name,
     g,
     place: g < 3 ? "Gym" : "Home",
-    ids: [
-      ...(g === 4 ? ["9", "10"] : []),
-      ...ex.filter((e) => e.g === g).map((e) => e.id),
-    ],
+    ids: ex.filter((e) => e.g === g).map((e) => e.id),
     rounds: g === 1 ? 4 : 1,
   }));
   mods.push(
@@ -152,6 +151,7 @@ function fresh() {
   return {
     v: 1,
     physioRoundsUpdated: true,
+    mobilityShouldersUpdated: true,
     height: null,
     start: today(),
     goals: [3, 100, 2, 2, 2],
@@ -172,6 +172,25 @@ function migratePhysioRounds(state) {
       module.rounds = 4;
   }
   state.physioRoundsUpdated = true;
+  return true;
+}
+function migrateState(state) {
+  const roundsChanged = migratePhysioRounds(state);
+  if (state.mobilityShouldersUpdated === true) return roundsChanged;
+
+  const shoulders = state.ex.filter((e) => mobilityShoulderIds.includes(e.id));
+  const ids = shoulders.map((e) => e.id);
+  for (const e of shoulders) {
+    if (e.g === 1) e.g = 4;
+  }
+  for (const module of state.mods) {
+    if (module.g === 1) {
+      module.ids = module.ids.filter((id) => !ids.includes(id));
+    } else if (module.g === 4 && module.name === groups[4]) {
+      module.ids.push(...ids.filter((id) => !module.ids.includes(id)));
+    }
+  }
+  state.mobilityShouldersUpdated = true;
   return true;
 }
 const cycle = (d) =>

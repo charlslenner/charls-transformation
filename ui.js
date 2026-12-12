@@ -161,7 +161,7 @@ openDB.onsuccess = () => {
   tx.oncomplete = () => {
     S = a.result || fresh();
     persisted = revision = b.result || 0;
-    if (!a.result || migratePhysioRounds(S)) save();
+    if (!a.result || migrateState(S)) save();
     if (!tabs.includes(page)) page = S.live ? "live" : "home";
     render();
   };
@@ -851,6 +851,15 @@ const metrics = {
         .map((r) => ({ ...r, d: l.d, log: l.id })),
     );
 function viewInfo(e, g = e.g) {
+  const hint = [
+    "Ziel etwa 8–12 Wiederholungen, rund 60 Minuten für das Modul.",
+    "Ausführung und Band mit der Physio klären. Keine automatische Steigerung.",
+    "Moderates Tempo. Gerät bei Bedarf wechseln.",
+    "Vorläufiger Vorschlag. Mit der Physio abstimmen.",
+    "",
+    "Nur angenehm und schmerzfrei dehnen.",
+    "Ruhig und ohne Druck atmen.",
+  ][g];
   return (
     art(e) +
     "<p>" +
@@ -858,17 +867,7 @@ function viewInfo(e, g = e.g) {
     "</p><p>" +
     esc(e.info) +
     "</p>" +
-    small(
-      [
-        "Ziel etwa 8–12 Wiederholungen, rund 60 Minuten für das Modul.",
-        "Ausführung und Band mit der Physio klären. Keine automatische Steigerung.",
-        "Moderates Tempo. Gerät bei Bedarf wechseln.",
-        "Vorläufiger Vorschlag. Mit der Physio abstimmen.",
-        "W-Pulls und Stabübung bei bereits erfolgter Physio optional.",
-        "Nur angenehm und schmerzfrei dehnen.",
-        "Ruhig und ohne Druck atmen.",
-      ][g],
-    )
+    (hint ? small(hint) : "")
   );
 }
 function detail() {
@@ -1128,9 +1127,7 @@ function live() {
                       ? "Schmerzfrei dehnen."
                       : r.g === 3
                         ? "Vorschlag mit der Physio abstimmen."
-                        : r.g === 4
-                          ? "Bereits absolvierte Schulterübungen sind optional."
-                          : "Kontrolliert und angenehm bewegen.",
+                        : "Kontrolliert und angenehm bewegen.",
                 ),
             )) +
         "<h3>Satz " +
@@ -1563,7 +1560,7 @@ async function restore(f) {
                 "Alle aktuellen lokalen Daten durch dieses Backup ersetzen?",
               )
             ) {
-              migratePhysioRounds(s);
+              migrateState(s);
               S = s;
               kind = "";
               commit("home");
