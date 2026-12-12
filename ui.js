@@ -332,11 +332,16 @@ document.addEventListener("visibilitychange", () => {
     render();
 });
 function physioCountsForGoal(log) {
-  const physioRows = log.rows.filter((r) => r.g === 1);
-  const openModules = new Set(
-    physioRows.filter((r) => !r.ok && r.skip !== true).map((r) => r.mod),
-  );
-  return physioRows.some((r) => r.ok && !openModules.has(r.mod));
+  const modules = groupBy(log.rows.filter((r) => r.g === 1), (r) => r.mod);
+  return Object.values(modules).some((rows) => {
+    const openExercises = new Set(
+      rows.filter((r) => !r.ok && r.skip !== true).map((r) => r.id),
+    );
+    return (
+      openExercises.size <= 1 &&
+      rows.some((r) => r.ok && !openExercises.has(r.id))
+    );
+  });
 }
 function home() {
   displayedDay = today();
