@@ -331,32 +331,23 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && S && page === "home" && displayedDay !== today())
     render();
 });
-function physioCountsForGoal(log) {
-  const modules = groupBy(log.rows.filter((r) => r.g === 1), (r) => r.mod);
-  return Object.values(modules).some((rows) => {
-    const openExercises = new Set(
-      rows.filter((r) => !r.ok && r.skip !== true).map((r) => r.id),
-    );
-    return (
-      openExercises.size <= 1 &&
-      rows.some((r) => r.ok && !openExercises.has(r.id))
-    );
-  });
-}
 function home() {
   displayedDay = today();
   let d = today(),
     m = mon(d),
     ids = scheduled(d),
     ls = period(m, add(m, 6)),
-    count = (g) =>
-      ls.filter((l) =>
-        g === 0
-          ? l.finished.includes(0) || physioCountsForGoal(l)
-          : l.finished.includes(g),
-      ).length,
+    count = (g) => ls.filter((l) => l.finished.includes(g)).length,
+    strengthPhysioDays = new Set(
+      ls
+        .filter(
+          (l) =>
+            l.d <= d && l.rows.some((r) => r.ok && (r.g === 0 || r.g === 1)),
+        )
+        .map((l) => l.d),
+    ),
     values = [
-      count(0),
+      strengthPhysioDays.size,
       sum(ls, (l) => sum(done(l), (r) => (r.g === 2 ? r.min : 0))),
       count(3),
       count(4),
