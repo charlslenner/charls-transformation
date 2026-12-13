@@ -245,7 +245,7 @@ function render() {
         }, "quiet")) +
     "</header>" +
     (blocked ? card("Speicherfehler. Bitte Backup erstellen.") : "") +
-    (S.live && !["home", "live"].includes(page)
+    (S.live && !["home", "live", "train"].includes(page)
       ? B("Training fortsetzen", () => go("live"), "resume wide")
       : "") +
     (
@@ -499,21 +499,31 @@ function calendar() {
   );
 }
 function train() {
-  const recent = sorted(S.logs).reverse().slice(0, 6);
+  const recent = sorted(S.logs).reverse().slice(0, 6), l = S.live;
   return (
     '<div class="page-intro"><h1>Training</h1></div>' +
+    (l ? card(
+      title(l.rows[l.pos].module) +
+      small(done(l).length + " von " + l.rows.length + " Einträgen bestätigt") +
+      P("Training fortsetzen", () => go("live")) +
+      fold("Training stoppen", P("Speichern & beenden", () => finishTraining(l)) +
+        B("Training verwerfen", () => discardTraining(l), "danger wide"))
+    ) : "") +
     '<div class="training-grid">' +
     ["Gym", "Home"].map((p) =>
       '<section class="module-list">' + title(p === "Gym" ? "Im Gym" : "Zu Hause") +
       S.mods.map((m, i) =>
         m.place === p
-          ? B(
-              '<span><strong>' + esc(m.name) + '</strong>' +
+          ? '<details class="module-tile"><summary><span><strong>' + esc(m.name) + '</strong>' +
               small(m.ids.length + " Übungen" + (m.rounds > 1 ? " · " + m.rounds + " Runden" : "")) +
-              '</span><span class="launch-mark" aria-hidden="true">›</span>',
-              () => start([i], today(), false),
-              "module-tile wide",
-            )
+              '</span></summary>' +
+              (l || !m.ids.length ? "" : P("Training starten", () => start([i], today(), false))) +
+              m.ids.map((id) => {
+                const e = exercise(id), sets = count(e.sets);
+                const info = describe({ ...e, side: e.side ? "je Seite" : "" });
+                return "<p>" + esc(e.name) + small(sets + (sets === 1 ? " Satz" : " Sätze") +
+                  (info ? " · " + esc(info) : "")) + "</p>";
+              }).join("") + "</details>"
           : "",
       ).join("") +
       "</section>",
@@ -896,6 +906,23 @@ function confirmRow(r) {
   r.skip = false;
   return true;
 }
+function discardTraining(l) {
+  if (S.live !== l || !confirm("Training wirklich verwerfen?")) return;
+  S.live = null;
+  timer = null;
+  kind = "";
+  commit("train");
+}
+function finishTraining(l) {
+  if (S.live !== l || (!done(l).length && !confirm("Ohne bestätigte Leistung speichern?"))) return;
+  pause(l);
+  finishFlags(l);
+  S.logs.push(l);
+  S.live = null;
+  timer = null;
+  kind = "";
+  commit("history", l.id);
+}
 function live() {
   const l = S.live;
   if (!l) return train();
@@ -931,16 +958,7 @@ function live() {
       if (invalid) invalid.reportValidity();
       else if (confirmRow(r)) next();
     },
-    saveTraining = () => {
-      if (S.live !== l || (!done(l).length && !confirm("Ohne bestätigte Leistung speichern?"))) return;
-      pause(l);
-      finishFlags(l);
-      S.logs.push(l);
-      S.live = null;
-      timer = null;
-      kind = "";
-      commit("history", l.id);
-    };
+    saveTraining = () => finishTraining(l);
   return (
     '<section class="session-progress">' +
       row(
@@ -1031,14 +1049,7 @@ function live() {
             }
           }, "danger")
         : "") +
-      B("Laufendes Training verwerfen", () => {
-        if (confirm("Training wirklich verwerfen?")) {
-          S.live = null;
-          timer = null;
-          kind = "";
-          commit("train");
-        }
-      }, "danger"),
+      B("Laufendes Training verwerfen", () => discardTraining(l), "danger"),
     ) +
     (pending ? B("Training speichern & beenden", saveTraining, "quiet wide finish-later") : "")
   );
